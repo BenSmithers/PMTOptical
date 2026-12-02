@@ -208,3 +208,7 @@ __marimo__/
 
 data
 processed_data
+oldplots
+backup_data
+plots
+**.png

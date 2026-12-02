@@ -96,14 +96,15 @@ def extract_factor(spline:Irregular2DInterpolator, amat_file):
     a_matrix = a_matrix.T
     for i in range(len(a_matrix)):
         if np.sum(a_matrix)<1e-3:
-            a_matrix[i][i]=1 
+            a_matrix[i][i]=1e-10 
     a_matrix = a_matrix.T
     
     x_edges = np.array(data["x_edge"])
     y_edges = np.array(data["y_edge"])
 
-    basic_a = np.diag(np.ones(len(a_matrix)))
+    
     a_matrix[np.isnan(a_matrix)]= 1.0 # somehow there are diagonal elements that are nan
+    basic_a = np.diag(np.diag(a_matrix))
 
     toplot = np.log(1+a_matrix)
     print("{} - {}".format(np.min(toplot), np.max(toplot)))
@@ -193,7 +194,7 @@ def extract_factor(spline:Irregular2DInterpolator, amat_file):
     plt.savefig("./plots/f_factor.png", dpi=400)
     plt.show()
 
-    plt.pcolormesh(x_edges, y_edges, 1- (boring_f.reshape(39,40).T/f_factor.reshape(39,40).T),vmin=-0.1, vmax=0.1, cmap='RdBu_r')
+    plt.pcolormesh(x_edges, y_edges, (boring_f.reshape(39,40).T/f_factor.reshape(39,40).T),vmin=2.0, vmax=5.05, cmap='RdBu_r')
     plt.colorbar()
     plt.xlabel("cos(zenith)",size=14)
     plt.ylabel("Azimuth [deg]", size=14)
@@ -214,6 +215,16 @@ def extract_factor(spline:Irregular2DInterpolator, amat_file):
     plt.savefig("./plots/re_fold_f_factor.png", dpi=400)
     plt.show()
 
+    boring_prediction = np.matmul(basic_a, f_factor)
+    plt.pcolormesh(x_edges, y_edges,boring_prediction.reshape(39,40).T, cmap='inferno')
+    plt.colorbar()
+    plt.xlabel("x [m]",size=14)
+    plt.ylabel("y [m]", size=14)
+    #plt.title("Comparison", size=16)
+    #plt.gca().set_aspect('equal')
+    plt.tight_layout()
+    plt.savefig("./plots/no_optics_pred.png", dpi=400)
+    plt.show()
 
 if __name__=="__main__":
     if True:

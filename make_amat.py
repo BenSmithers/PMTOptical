@@ -72,7 +72,7 @@ def cache_numat(filename, ignore_existing=False):
 
         data = uproot.open(filename)
         
-        all_photons = data["Photons_0;1"]
+        all_photons = data["Photons_0"]
 
         photonID = all_photons["Photon_ID"].array(library="numpy")
         steps = all_photons["Step_Status"].array(library="numpy")
@@ -96,8 +96,17 @@ def cache_numat(filename, ignore_existing=False):
                 init_z.append(start_z)
                 final_x.append(posx[index])
                 final_y.append(posy[index])
-                final_z.append(posz[index])
+                final_z.append(posz[index]+20)
                 ids.append(photonID[index])
+            elif steps[index]>=3  and steps[index]<7:
+                init_x.append(start_x)
+                init_y.append(start_y)
+                init_z.append(start_z)
+                final_x.append(np.nan)
+                final_y.append(np.nan)
+                final_z.append(np.nan)
+                ids.append(photonID[index])
+        #meta_data.append( 30*pi/180)
         meta_data.append( 0*pi/180)
 
         all_data = {
@@ -125,115 +134,6 @@ def cache_numat(filename, ignore_existing=False):
                 
  
 
-def cache_matrix(filename, ignore_existing=False):
-    """
-        Loads the photonics matrix if it exists 
-        Otherwise, it'll rebuild it. Will always rebuild it if `ignore_existing` is true 
-
-    """
-    newname = get_h5file(filename)
-    if (not os.path.exists(newname)) and (not ignore_existing):
-        
-                
-        init_x = []
-        init_y = []
-        init_z = []
-
-        final_x = []
-        final_y = []
-        final_z = []
-        ids = []
-        meta_data = []
-
-        data = uproot.open(filename)
-        
-
-        # we don't actually want these ones though... can we step these forward?
-        """
-            Options 
-                + use external knowledge of the angle, manually step the photons forward using the initial positions (bad - easy to lose that info). Actually - we'll need the angle anyways 
-                + use the _second_ position in the position array (might be slow -  yeah way too slow)
-                + modify the root files? 
-
-                SOLUTION - use the first few or so to get the angular information. Then we apply the little step once from the initial values 
-
-                Aaah lets extract the angle from the first and second entries 
-        """
-        initial_x = data["Photons_Master;1"]["PosX_Initial"].array()
-        initial_y = data["Photons_Master;1"]["PosY_Initial"].array()
-        initial_z = data["Photons_Master;1"]["PosZ_Initial"].array()
-        
-
-        for ip, photon_key in tqdm(enumerate(data.keys())):  
-                        
-            if ip%200==0:
-                print("collected {} photons".format(len(init_x)))
-            if ip==0:
-                print("Skipping ", photon_key)
-                continue 
-            photons = data[photon_key]["Photon_ID"].array()
-            px =  data[photon_key]["PosX"].array()
-            py =  data[photon_key]["PosY"].array()
-            pz =  data[photon_key]["PosZ"].array()
-            status = data[photon_key]["Step_Status"].array()
-
-            init_pos = np.array([
-                initial_x[ip-1], initial_y[ip-1], initial_z[ip - 1]
-            ])
-            # it doesn't matter what happens here, this is the first step after photon initialization. 
-            # This is the _new_ initial location on the photocathode, and this *must* be shared by all of the photons! 
-            # we can now calculate the injection angle, which we will save as some metadata
-            very_first = np.array([
-                px[0], py[0], pz[0]
-            ])
-
-            # theta was the angle relative to the Z-axis 
-            step = very_first - init_pos
-            meta_data.append(np.arctan2(np.sqrt(step[0]**2 + step[1]**2), step[2]))
-
-            mask = status==PhotoStatus.abs_photocathode.value
-
-            final_x += px[mask].tolist()
-            final_y += py[mask].tolist()
-            final_z += pz[mask].tolist()
-
-            if False:
-                fig = plt.figure()
-                ax = plt.axes(projection="3d")
-                ax.scatter(px[mask],py[mask],pz[mask])
-                ax.set_xlim([-0.250, 0.250])
-                ax.set_xlim([-0.250, 0.250])
-                plt.show()
-
-            ids += photons[mask].tolist()
-
-            init_x  += (very_first[0]*np.ones_like(px[mask].tolist())).tolist()
-            init_y  += (very_first[1]*np.ones_like(py[mask].tolist())).tolist()
-            init_z  += (very_first[2]*np.ones_like(pz[mask].tolist())).tolist()            
-
-        all_data = {
-            "init_x":init_x,
-            "init_y":init_y,
-            "init_z":init_z,
-            "final_x":final_x,
-            "final_y":final_y,
-            "final_z":final_z,
-            "ids":ids,
-            "thetas":meta_data
-        }
-
-        datafile = h5.File(newname, 'w')
-        for key in all_data:
-            datafile.create_dataset(key, data=all_data[key])
-        datafile.close()
-
-        return all_data
-    else:
-        datafile = h5.File(newname, 'r')
-        return {
-            key: np.array(datafile[key]) for key in datafile.keys()
-        }
-
 def encode_data(a_tensor, thetas, phis):
     """
         Encodes the A-tensor (4D) into a 2D matrix. 
@@ -251,14 +151,12 @@ def encode_data(a_tensor, thetas, phis):
         for j in range(n_phi):
             encoded_thetas[i*n_phi + j] = thetas[i]
             encoded_phis[i*n_phi + j] = phis[j]
+
             for k in range(n_theta):
                 for l in range(n_phi):
-                    hit[i*n_phi + j] = False
-                    hit2[k*n_phi + l] = False
+
                     encoded[i*n_phi + j][k*n_phi + l] = a_tensor[i][j][k][l]
 
-    print("{} missed".format(np.sum(hit.astype(int))))   
-    print("{} missed".format(np.sum(hit2.astype(int))))                    
     return encoded, encoded_phis, encoded_thetas
 
 def build_amat(filename):
@@ -271,8 +169,8 @@ def build_amat(filename):
     # Take the raw generation values and extrapolate out some bin edges
     raw_thetas =np.linspace(0, 1, 20)    
     raw_phis = np.linspace(-pi, pi, 30)
-    xbin = np.linspace(-0.255, 0.255, 60)
-    ybin = np.linspace(-0.255, 0.255, 61)
+    xbin = np.linspace(-0.255, 0.255, 40)
+    ybin = np.linspace(-0.255, 0.255, 41)
 
     xcenter = 0.5*(xbin[1:] + xbin[:-1])
     ycenter = 0.5*(ybin[1:] + ybin[:-1])
@@ -281,7 +179,7 @@ def build_amat(filename):
     zmesh = C*np.sqrt(1 - (xmesh/A)**2 - (ymesh/B)**2)
     
     bin_area_weight = np.sqrt(xmesh**2 + ymesh**2 + zmesh**2)/(zmesh)
-    bin_area_weight= bin_area_weight.T
+    bin_area_weight= 1/bin_area_weight.T
 
     #theta_bins = np.arange(raw_thetas[0] - th_step*0.5, raw_thetas[-1]+th_step*0.51, th_step)
     #phi_bins = np.arange(raw_phis[0]-ph_step*0.5, raw_phis[-1] +ph_step*0.51, ph_step)
@@ -315,7 +213,7 @@ def build_amat(filename):
     hit_theta = hit_z / hit_r
     hit_azi = np.arctan2(hit_y, hit_x)
     #hit_weights = diff_area(np.arccos(hit_theta), hit_azi)
-    hit_weights =  is_point_visible(initial_x, initial_y, -90*pi/180 , pi/2, True)
+    hit_weights =  is_point_visible(initial_x, initial_y, -60*pi/180 , pi/2, True)
     hit_weights[hit_weights<0]= 0
     hit_weights[hit_weights>0] = 1.0
 
@@ -356,12 +254,13 @@ def build_amat(filename):
 
     for ix in range(len(photons)):
         for iy in range(len(photons[0])):
-
-            if False : # np.nansum(photons[ix][iy])==0 or np.isnan(np.sum(photons[ix][iy])):
+            prenorm[ix][iy][ix][iy] = 1.0
+            if np.nansum(photons[ix][iy])<1.0 or np.isnan(np.sum(photons[ix][iy])):
                 #prenorm[ix][iy] = np.ones_like(photons[ix][iy])
                 prenorm[ix][iy][ix][iy] = 1.0
             else:
-                prenorm[ix][iy] += bin_area_weight[ix][iy]*bin_area_weight*photons[ix][iy]/np.nansum(photons[ix][iy])
+                # bin_area_weight[i][iy]*
+                prenorm[ix][iy] += photons[ix][iy]/np.nansum(photons[ix][iy])
             # if there were none detected at this angle, aah... well we still need this to be invertible down the line
             
 
